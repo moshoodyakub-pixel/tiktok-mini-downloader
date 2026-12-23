@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d0d11" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Mini TikTok Downloader</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0d0d11;
+      color: #f4f4f6;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background: #17171d;
+      border: 1px solid #292933;
+      border-radius: 18px;
+      padding: 24px 20px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+    }
+    h1 { font-size: 1.35rem; font-weight: 700; margin-bottom: 6px; }
+    .subtitle { font-size: 0.9rem; color: #9e9ea9; margin-bottom: 18px; line-height: 1.4; }
+    .input-wrap { margin-bottom: 10px; }
+    input[type="text"] {
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid #32323d;
+      background: #0f0f14;
+      color: #fff;
+      font-size: 16px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: #fe2c55; }
+    .input-actions { display: flex; gap: 8px; margin-bottom: 14px; }
+    .chip-btn {
+      flex: 1;
+      min-height: 40px;
+      border-radius: 10px;
+      border: 1px solid #32323d;
+      background: #1e1e26;
+      color: #d6d6de;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .modes { display: flex; gap: 10px; margin-bottom: 14px; }
+    .mode-btn {
+      flex: 1;
+      min-height: 46px;
+      border-radius: 12px;
+      border: 1px solid #32323d;
+      background: #0f0f14;
+      color: #b8b8c4;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      border-color: #25f4ee;
+      color: #25f4ee;
+      background: rgba(37, 244, 238, 0.08);
+    }
+    .primary-btn {
+      width: 100%;
+      min-height: 50px;
+      border: none;
+      border-radius: 12px;
+      background: #fe2c55;
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+    .status { margin-top: 14px; font-size: 0.88rem; line-height: 1.4; min-height: 20px; }
+    .status.error { color: #ff6b81; }
+    .status.ok { color: #25f4ee; }
+    .status.loading { color: #c5c5ce; }
+    .result-box {
+      display: none;
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 12px;
+      background: #101016;
+      border: 1px solid #2b2b36;
+    }
+    .result-box.show { display: block; }
+    .file-name { font-size: 0.88rem; font-weight: 600; word-break: break-word; margin-bottom: 10px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .badge {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #1f1f29;
+      color: #d6d6de;
+    }
+    .badge.good { background: rgba(37, 244, 238, 0.14); color: #25f4ee; }
+    .badge.warn { background: rgba(255, 193, 7, 0.14); color: #ffd166; }
+    .save-link {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 48px;
+      border-radius: 10px;
+      background: #25f4ee;
+      color: #0b0b0e;
+      font-size: 0.96rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .hint { margin-top: 14px; font-size: 0.78rem; color: #848491; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Mini TikTok Downloader</h1>
+    <p class="subtitle">Paste a public TikTok link (or share text) to download in HD without watermark.</p>
+
+    <form id="dlForm">
+      <div class="input-wrap">
+        <input id="urlInput" type="text" inputmode="url" autocomplete="off" placeholder="https://vm.tiktok.com/..." required />
+      </div>
+      <div class="input-actions">
+        <button type="button" class="chip-btn" id="pasteBtn">Paste</button>
+        <button type="button" class="chip-btn" id="clearBtn">Clear</button>
+      </div>
+
+      <div class="modes">
+        <button type="button" class="mode-btn active" data-mode="mp4">Video (HD MP4)</button>
+        <button type="button" class="mode-btn" data-mode="mp3">Audio (MP3)</button>
+      </div>
+
+      <button type="submit" class="primary-btn" id="submitBtn">Fetch Video</button>
+    </form>
+
+    <div class="status" id="status"></div>
+
+    <div class="result-box" id="resultBox">
+      <div class="file-name" id="fileName"></div>
+      <div class="badges" id="badges"></div>
+      <a class="save-link" id="saveLink" href="#">Save to Device</a>
+    </div>
+
+    <p class="hint" id="hint">
+      iPhone Safari: tap <b>Save to Device</b>, open the download icon in the address bar, then <b>Share &rarr; Save Video</b>. Android Chrome saves straight to Downloads.
+    </p>
+  </div>
+
+  <script>
+    const form = document.getElementById("dlForm");
+    const urlInput = document.getElementById("urlInput");
+    const pasteBtn = document.getElementById("pasteBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const submitBtn = document.getElementById("submitBtn");
+    const statusEl = document.getElementById("status");
+    const resultBox = document.getElementById("resultBox");
+    const fileNameEl = document.getElementById("fileName");
+    const badgesEl = document.getElementById("badges");
+    const saveLink = document.getElementById("saveLink");
+    const modeBtns = document.querySelectorAll(".mode-btn");
+    const hintEl = document.getElementById("hint");
+
+    let selectedMode = "mp4";
+
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d.ffmpeg) {
+          hintEl.innerHTML += " <br>Note: <b>ffmpeg</b> is not installed on this server (MP3 unavailable).";
+        }
+      })
+      .catch(() => {});
+
+    modeBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        modeBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        selectedMode = btn.dataset.mode;
+        submitBtn.textContent = selectedMode === "mp3" ? "Fetch Audio" : "Fetch Video";
+      });
+    });
+
+    pasteBtn.addEventListener("click", async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          urlInput.value = text.trim();
+          setStatus("", "");
+          return;
+        }
+      } catch {}
+      urlInput.focus();
+      setStatus("Long-press the box above and tap Paste.", "loading");
+    });
+
+    clearBtn.addEventListener("click", () => {
+      urlInput.value = "";
+      resultBox.classList.remove("show");
+      setStatus("", "");
+      urlInput.focus();
+    });
+
+    function setStatus(text, type) {
+      statusEl.textContent = text;
+      statusEl.className = "status " + (type || "");
+    }
+
+    function addBadge(text, cls) {
+      const span = document.createElement("span");
+      span.className = "badge " + (cls || "");
+      span.textContent = text;
+      badgesEl.appendChild(span);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = urlInput.value.trim();
+      if (!url) return;
+
+      resultBox.classList.remove("show");
+      submitBtn.disabled = true;
+      setStatus("Fetching best available stream...", "loading");
+
+      try {
+        const res = await fetch("/api/prepare", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, mode: selectedMode }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setStatus(data.error || "Download failed.", "error");
+          return;
+        }
+
+        fileNameEl.textContent = data.filename;
+        badgesEl.innerHTML = "";
+        if (data.resolution) addBadge(data.resolution, "good");
+        if (data.size_mb) addBadge(data.size_mb + " MB", "");
+        if (data.codec) addBadge(data.codec, "");
+        if (data.watermark_free === true) addBadge("No Watermark", "good");
+        if (data.watermark_free === false) addBadge("Watermarked only", "warn");
+
+        saveLink.href = data.download_url;
+        saveLink.download = data.filename;
+        resultBox.classList.add("show");
+        setStatus("Ready! Tap Save to Device if download doesn't start automatically.", "ok");
+
+        const tempA = document.createElement("a");
+        tempA.href = data.download_url;
+        tempA.download = data.filename;
+        document.body.appendChild(tempA);
+        tempA.click();
+        tempA.remove();
+      } catch {
+        setStatus("Could not reach the server. Please try again in a moment.", "error");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
