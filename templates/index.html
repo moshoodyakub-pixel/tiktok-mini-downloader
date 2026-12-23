@@ -6,6 +6,12 @@
   <meta name="theme-color" content="#0d0d11" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TT Saver" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
   <title>Mini TikTok Downloader</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -28,7 +34,19 @@
       padding: 24px 20px;
       box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
     }
-    h1 { font-size: 1.35rem; font-weight: 700; margin-bottom: 6px; }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+    h1 { font-size: 1.32rem; font-weight: 700; line-height: 1.2; }
     .subtitle { font-size: 0.9rem; color: #9e9ea9; margin-bottom: 18px; line-height: 1.4; }
     .input-wrap { margin-bottom: 10px; }
     input[type="text"] {
@@ -97,6 +115,27 @@
       border: 1px solid #2b2b36;
     }
     .result-box.show { display: block; }
+    .preview-video {
+      width: 100%;
+      max-height: 52vh;
+      border-radius: 10px;
+      background: #000;
+      margin-bottom: 12px;
+      display: none;
+      object-fit: contain;
+    }
+    .preview-audio {
+      width: 100%;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .preview-note {
+      font-size: 0.78rem;
+      color: #ffd166;
+      margin-bottom: 10px;
+      display: none;
+      line-height: 1.4;
+    }
     .file-name { font-size: 0.88rem; font-weight: 600; word-break: break-word; margin-bottom: 10px; }
     .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
     .badge {
@@ -127,8 +166,11 @@
 </head>
 <body>
   <div class="card">
-    <h1>Mini TikTok Downloader</h1>
-    <p class="subtitle">Paste a public TikTok link (or share text) to download in HD without watermark.</p>
+    <div class="brand">
+      <img src="/static/icon.svg" alt="TT Saver icon" />
+      <h1>Mini TikTok Downloader</h1>
+    </div>
+    <p class="subtitle">Paste a public TikTok link (or share text) to preview it and save in HD without watermark.</p>
 
     <form id="dlForm">
       <div class="input-wrap">
@@ -150,6 +192,9 @@
     <div class="status" id="status"></div>
 
     <div class="result-box" id="resultBox">
+      <video id="previewVideo" class="preview-video" controls playsinline preload="metadata"></video>
+      <audio id="previewAudio" class="preview-audio" controls preload="metadata"></audio>
+      <p id="previewNote" class="preview-note"></p>
       <div class="file-name" id="fileName"></div>
       <div class="badges" id="badges"></div>
       <a class="save-link" id="saveLink" href="#">Save to Device</a>
@@ -168,6 +213,9 @@
     const submitBtn = document.getElementById("submitBtn");
     const statusEl = document.getElementById("status");
     const resultBox = document.getElementById("resultBox");
+    const previewVideo = document.getElementById("previewVideo");
+    const previewAudio = document.getElementById("previewAudio");
+    const previewNote = document.getElementById("previewNote");
     const fileNameEl = document.getElementById("fileName");
     const badgesEl = document.getElementById("badges");
     const saveLink = document.getElementById("saveLink");
@@ -194,6 +242,37 @@
       });
     });
 
+    function resetPreview() {
+      previewVideo.pause();
+      previewVideo.removeAttribute("src");
+      previewVideo.load();
+      previewVideo.style.display = "none";
+
+      previewAudio.pause();
+      previewAudio.removeAttribute("src");
+      previewAudio.load();
+      previewAudio.style.display = "none";
+
+      previewNote.style.display = "none";
+      previewNote.textContent = "";
+    }
+
+    previewVideo.addEventListener("error", () => {
+      if (previewVideo.getAttribute("src")) {
+        previewVideo.style.display = "none";
+        previewNote.textContent = "Preview isn't supported for this codec in your browser — tap Save to Device to download and play it.";
+        previewNote.style.display = "block";
+      }
+    });
+
+    previewAudio.addEventListener("error", () => {
+      if (previewAudio.getAttribute("src")) {
+        previewAudio.style.display = "none";
+        previewNote.textContent = "Audio preview unavailable — tap Save to Device to download the file.";
+        previewNote.style.display = "block";
+      }
+    });
+
     pasteBtn.addEventListener("click", async () => {
       try {
         const text = await navigator.clipboard.readText();
@@ -209,6 +288,7 @@
 
     clearBtn.addEventListener("click", () => {
       urlInput.value = "";
+      resetPreview();
       resultBox.classList.remove("show");
       setStatus("", "");
       urlInput.focus();
@@ -231,6 +311,7 @@
       const url = urlInput.value.trim();
       if (!url) return;
 
+      resetPreview();
       resultBox.classList.remove("show");
       submitBtn.disabled = true;
       setStatus("Fetching best available stream...", "loading");
@@ -256,17 +337,18 @@
         if (data.watermark_free === true) addBadge("No Watermark", "good");
         if (data.watermark_free === false) addBadge("Watermarked only", "warn");
 
+        if (data.mode === "mp3") {
+          previewAudio.src = data.preview_url;
+          previewAudio.style.display = "block";
+        } else {
+          previewVideo.src = data.preview_url + "#t=0.001";
+          previewVideo.style.display = "block";
+        }
+
         saveLink.href = data.download_url;
         saveLink.download = data.filename;
         resultBox.classList.add("show");
-        setStatus("Ready! Tap Save to Device if download doesn't start automatically.", "ok");
-
-        const tempA = document.createElement("a");
-        tempA.href = data.download_url;
-        tempA.download = data.filename;
-        document.body.appendChild(tempA);
-        tempA.click();
-        tempA.remove();
+        setStatus("Ready! Preview it below, then tap Save to Device.", "ok");
       } catch {
         setStatus("Could not reach the server. Please try again in a moment.", "error");
       } finally {

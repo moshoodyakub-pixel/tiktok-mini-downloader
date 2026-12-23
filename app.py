@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlparse
 
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, jsonify, render_template, request, send_file, send_from_directory
 import yt_dlp
 
 app = Flask(__name__)
@@ -17,7 +17,7 @@ app = Flask(__name__)
 DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "mini_tiktok_dl"
 DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-JOB_TTL_SECONDS = 300
+JOB_TTL_SECONDS = 600
 MAX_FILE_BYTES = 150 * 1024 * 1024
 CLEANUP_LOCK = threading.Lock()
 
@@ -62,9 +62,40 @@ def safe_filename(name: str, fallback: str = "tiktok_video") -> str:
     return cleaned or fallback
 
 
+def _get_job_file(job_id: str):
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        return None, (jsonify({"error": "Invalid download ID."}), 400)
+
+    job_dir = (DOWNLOAD_DIR / job_id).resolve()
+    meta_path = job_dir / "meta.json"
+    if not meta_path.is_file():
+        return None, (jsonify({"error": "Download link expired. Please fetch the video again."}), 404)
+
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        file_path = (job_dir / meta["filename"]).resolve()
+    except (OSError, ValueError, KeyError):
+        return None, (jsonify({"error": "Could not read download metadata."}), 500)
+
+    if file_path.parent != job_dir or not file_path.is_file():
+        return None, (jsonify({"error": "File no longer available. Please fetch again."}), 404)
+
+    return (file_path, meta), None
+
+
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/manifest.json")
+def manifest():
+    return send_from_directory(app.static_folder, "manifest.json", mimetype="application/manifest+json")
+
+
+@app.route("/apple-touch-icon.png")
+def apple_touch_icon():
+    return send_from_directory(app.static_folder, "apple-touch-icon.png", mimetype="image/png")
 
 
 @app.route("/api/health")
@@ -163,6 +194,16 @@ def prepare():
         output_file = max(files, key=lambda f: f.stat().st_size)
 
     ext = output_file.suffix or (".mp3" if mode == "mp3" else ".mp4")
+    ext_low = ext.lower()
+    if ext_low == ".mp3":
+        mimetype = "audio/mpeg"
+    elif ext_low == ".webm":
+        mimetype = "video/webm"
+    elif ext_low == ".mov":
+        mimetype = "video/quicktime"
+    else:
+        mimetype = "video/mp4"
+
     title = safe_filename(info.get("title") or info.get("id") or "tiktok_video")
     download_name = f"{title}{ext}"
 
@@ -189,13 +230,15 @@ def prepare():
     meta = {
         "filename": output_file.name,
         "download_name": download_name,
-        "mimetype": "audio/mpeg" if mode == "mp3" else "video/mp4",
+        "mimetype": mimetype,
         "expires_at": time.time() + JOB_TTL_SECONDS,
     }
     (job_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
 
     return jsonify({
         "job_id": job_id,
+        "mode": mode,
+        "preview_url": f"/api/preview/{job_id}",
         "download_url": f"/api/file/{job_id}",
         "filename": download_name,
         "size_mb": round(output_file.stat().st_size / (1024 * 1024), 1),
@@ -205,25 +248,27 @@ def prepare():
     })
 
 
+@app.route("/api/preview/<job_id>")
+def preview_file(job_id: str):
+    result, err = _get_job_file(job_id)
+    if err:
+        return err
+    file_path, meta = result
+    return send_file(
+        file_path,
+        as_attachment=False,
+        mimetype=meta["mimetype"],
+        conditional=True,
+        max_age=300,
+    )
+
+
 @app.route("/api/file/<job_id>")
 def serve_file(job_id: str):
-    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
-        return jsonify({"error": "Invalid download ID."}), 400
-
-    job_dir = (DOWNLOAD_DIR / job_id).resolve()
-    meta_path = job_dir / "meta.json"
-    if not meta_path.is_file():
-        return jsonify({"error": "Download link expired. Please fetch the video again."}), 404
-
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        file_path = (job_dir / meta["filename"]).resolve()
-    except (OSError, ValueError, KeyError):
-        return jsonify({"error": "Could not read download metadata."}), 500
-
-    if file_path.parent != job_dir or not file_path.is_file():
-        return jsonify({"error": "File no longer available. Please fetch again."}), 404
-
+    result, err = _get_job_file(job_id)
+    if err:
+        return err
+    file_path, meta = result
     return send_file(
         file_path,
         as_attachment=True,

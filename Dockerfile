@@ -10,6 +10,7 @@ RUN pip install --no-cache-dir --upgrade -r requirements.txt
 
 COPY app.py .
 COPY templates ./templates
+COPY static ./static
 
 ENV PORT=8000
 ENV PYTHONUNBUFFERED=1
