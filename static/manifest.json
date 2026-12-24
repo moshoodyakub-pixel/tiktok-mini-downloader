@@ -1,7 +1,7 @@
 {
-  "name": "Mini TikTok Downloader",
-  "short_name": "TT Saver",
-  "description": "Preview and download public TikTok videos in HD without watermark.",
+  "name": "TikTok & Facebook Downloader",
+  "short_name": "Video Saver",
+  "description": "Preview and download public TikTok and Facebook videos in HD.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

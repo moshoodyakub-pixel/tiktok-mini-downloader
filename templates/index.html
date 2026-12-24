@@ -7,12 +7,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="TT Saver" />
+  <meta name="apple-mobile-web-app-title" content="Video Saver" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
-  <title>Mini TikTok Downloader</title>
+  <title>TikTok &amp; Facebook Downloader</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -46,8 +46,23 @@
       border-radius: 10px;
       flex-shrink: 0;
     }
-    h1 { font-size: 1.32rem; font-weight: 700; line-height: 1.2; }
-    .subtitle { font-size: 0.9rem; color: #9e9ea9; margin-bottom: 18px; line-height: 1.4; }
+    h1 { font-size: 1.24rem; font-weight: 700; line-height: 1.2; }
+    .subtitle { font-size: 0.9rem; color: #9e9ea9; margin-bottom: 14px; line-height: 1.4; }
+    .platforms {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .plat-pill {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #22222c;
+      color: #d6d6de;
+    }
+    .plat-pill.tt { border: 1px solid rgba(254, 44, 85, 0.45); color: #ff859d; }
+    .plat-pill.fb { border: 1px solid rgba(24, 119, 242, 0.55); color: #7bb4ff; }
     .input-wrap { margin-bottom: 10px; }
     input[type="text"] {
       width: 100%;
@@ -147,6 +162,8 @@
       color: #d6d6de;
     }
     .badge.good { background: rgba(37, 244, 238, 0.14); color: #25f4ee; }
+    .badge.fb { background: rgba(24, 119, 242, 0.2); color: #7bb4ff; }
+    .badge.tt { background: rgba(254, 44, 85, 0.18); color: #ff859d; }
     .badge.warn { background: rgba(255, 193, 7, 0.14); color: #ffd166; }
     .save-link {
       display: flex;
@@ -167,14 +184,18 @@
 <body>
   <div class="card">
     <div class="brand">
-      <img src="/static/icon.svg" alt="TT Saver icon" />
-      <h1>Mini TikTok Downloader</h1>
+      <img src="/static/icon.svg" alt="Video Saver icon" />
+      <h1>TikTok &amp; Facebook Downloader</h1>
     </div>
-    <p class="subtitle">Paste a public TikTok link (or share text) to preview it and save in HD without watermark.</p>
+    <p class="subtitle">Paste a public TikTok or Facebook video/Reel link to preview and save it in HD.</p>
+    <div class="platforms">
+      <span class="plat-pill tt">TikTok (No Watermark)</span>
+      <span class="plat-pill fb">Facebook / Reels</span>
+    </div>
 
     <form id="dlForm">
       <div class="input-wrap">
-        <input id="urlInput" type="text" inputmode="url" autocomplete="off" placeholder="https://vm.tiktok.com/..." required />
+        <input id="urlInput" type="text" inputmode="url" autocomplete="off" placeholder="Paste TikTok or Facebook link..." required />
       </div>
       <div class="input-actions">
         <button type="button" class="chip-btn" id="pasteBtn">Paste</button>
@@ -201,7 +222,7 @@
     </div>
 
     <p class="hint" id="hint">
-      iPhone Safari: tap <b>Save to Device</b>, open the download icon in the address bar, then <b>Share &rarr; Save Video</b>. Android Chrome saves straight to Downloads.
+      Works with public videos, Reels, and share links. iPhone Safari: tap <b>Save to Device</b>, open the download icon, then <b>Share &rarr; Save Video</b>.
     </p>
   </div>
 
@@ -331,6 +352,9 @@
 
         fileNameEl.textContent = data.filename;
         badgesEl.innerHTML = "";
+        if (data.platform === "facebook") addBadge("Facebook", "fb");
+        if (data.platform === "tiktok") addBadge("TikTok", "tt");
+        if (data.quality_tag) addBadge(data.quality_tag, data.quality_tag === "HD" ? "good" : "");
         if (data.resolution) addBadge(data.resolution, "good");
         if (data.size_mb) addBadge(data.size_mb + " MB", "");
         if (data.codec) addBadge(data.codec, "");

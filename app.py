@@ -12,6 +12,13 @@ from urllib.parse import urlparse
 from flask import Flask, jsonify, render_template, request, send_file, send_from_directory
 import yt_dlp
 
+try:
+    import curl_cffi  # noqa: F401
+    from yt_dlp.networking.impersonate import ImpersonateTarget
+    IMPERSONATE_CHROME = ImpersonateTarget.from_str("chrome")
+except Exception:
+    IMPERSONATE_CHROME = None
+
 app = Flask(__name__)
 
 DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "mini_tiktok_dl"
@@ -41,25 +48,57 @@ def cleanup_old_jobs() -> None:
                 pass
 
 
-def extract_tiktok_url(raw_text: str):
-    if not raw_text:
+def detect_platform(host: str):
+    host = (host or "").lower().rstrip(".")
+    if host == "tiktok.com" or host.endswith(".tiktok.com"):
+        return "tiktok"
+    if host in {"l.facebook.com", "lm.facebook.com"}:
         return None
+    if (
+        host == "facebook.com"
+        or host.endswith(".facebook.com")
+        or host == "fb.watch"
+        or host.endswith(".fb.watch")
+        or host == "fb.com"
+        or host.endswith(".fb.com")
+    ):
+        return "facebook"
+    return None
+
+
+def extract_supported_url(raw_text: str):
+    if not raw_text:
+        return None, None
     for candidate in re.findall(r"https?://[^\s<>\"']+", raw_text):
         candidate = candidate.rstrip(".,);]!?")
         try:
             parsed = urlparse(candidate)
         except ValueError:
             continue
-        host = (parsed.hostname or "").lower()
-        if parsed.scheme in {"http", "https"} and (host == "tiktok.com" or host.endswith(".tiktok.com")):
-            return candidate
-    return None
+        if parsed.scheme not in {"http", "https"}:
+            continue
+        platform = detect_platform(parsed.hostname)
+        if platform:
+            return candidate, platform
+    return None, None
 
 
-def safe_filename(name: str, fallback: str = "tiktok_video") -> str:
-    cleaned = re.sub(r'[\\/*?:"<>|\r\n]+', "", name).strip()
+def safe_filename(name: str, fallback: str = "video") -> str:
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", "", name)
+    cleaned = re.sub(r'[\\/*?:"<>|\r\n]+', "", cleaned).strip()
     cleaned = re.sub(r"\s+", "_", cleaned).strip("._ ")[:80]
     return cleaned or fallback
+
+
+def clear_dir_contents(folder: Path) -> None:
+    for item in folder.iterdir():
+        try:
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _get_job_file(job_id: str):
@@ -83,49 +122,7 @@ def _get_job_file(job_id: str):
     return (file_path, meta), None
 
 
-@app.route("/")
-def index():
-    return render_template("index.html")
-
-
-@app.route("/manifest.json")
-def manifest():
-    return send_from_directory(app.static_folder, "manifest.json", mimetype="application/manifest+json")
-
-
-@app.route("/apple-touch-icon.png")
-def apple_touch_icon():
-    return send_from_directory(app.static_folder, "apple-touch-icon.png", mimetype="image/png")
-
-
-@app.route("/api/health")
-def health():
-    cleanup_old_jobs()
-    return jsonify({"status": "ok", "ffmpeg": shutil.which("ffmpeg") is not None})
-
-
-@app.route("/api/prepare", methods=["POST"])
-def prepare():
-    cleanup_old_jobs()
-
-    data = request.get_json(silent=True) or {}
-    raw_input = (data.get("url") or "").strip()
-    mode = data.get("mode", "mp4")
-    if mode not in {"mp4", "mp3"}:
-        mode = "mp4"
-
-    url = extract_tiktok_url(raw_input)
-    if not url:
-        return jsonify({"error": "Paste a valid TikTok video link (tiktok.com, vm.tiktok.com, or vt.tiktok.com)."}), 400
-
-    has_ffmpeg = shutil.which("ffmpeg") is not None
-    if mode == "mp3" and not has_ffmpeg:
-        return jsonify({"error": "MP3 conversion requires ffmpeg on the server."}), 400
-
-    job_id = uuid.uuid4().hex
-    job_dir = DOWNLOAD_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-
+def build_ydl_opts(job_dir: Path, platform: str, mode: str, has_ffmpeg: bool) -> dict:
     ydl_opts = {
         "outtmpl": str(job_dir / "%(id)s.%(ext)s"),
         "noplaylist": True,
@@ -144,6 +141,13 @@ def prepare():
                 "preferredquality": "192",
             }],
         })
+    elif platform == "facebook":
+        if has_ffmpeg:
+            ydl_opts["format"] = "bv*+ba/hd/b"
+            ydl_opts["merge_output_format"] = "mp4"
+        else:
+            ydl_opts["format"] = "hd/b"
+        ydl_opts["format_sort"] = ["res", "fps", "ext:mp4", "vcodec:h264", "tbr"]
     else:
         if has_ffmpeg:
             ydl_opts["format"] = (
@@ -159,27 +163,113 @@ def prepare():
             )
         ydl_opts["format_sort"] = ["res", "fps", "ext:mp4", "vcodec:h264", "tbr"]
 
+    return ydl_opts
+
+
+def extract_with_retry(url: str, platform: str, job_dir: Path, ydl_opts: dict):
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
+            return ydl.extract_info(url, download=True)
+    except yt_dlp.utils.DownloadError as first_exc:
+        if platform == "facebook" and IMPERSONATE_CHROME is not None:
+            print("Facebook first attempt failed, retrying with Chrome impersonation...")
+            clear_dir_contents(job_dir)
+            retry_opts = dict(ydl_opts)
+            retry_opts["impersonate"] = IMPERSONATE_CHROME
+            try:
+                with yt_dlp.YoutubeDL(retry_opts) as ydl:
+                    return ydl.extract_info(url, download=True)
+            except yt_dlp.utils.DownloadError as retry_exc:
+                raise retry_exc from first_exc
+        raise
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/manifest.json")
+def manifest():
+    return send_from_directory(app.static_folder, "manifest.json", mimetype="application/manifest+json")
+
+
+@app.route("/apple-touch-icon.png")
+def apple_touch_icon():
+    return send_from_directory(app.static_folder, "apple-touch-icon.png", mimetype="image/png")
+
+
+@app.route("/api/health")
+def health():
+    cleanup_old_jobs()
+    return jsonify({
+        "status": "ok",
+        "ffmpeg": shutil.which("ffmpeg") is not None,
+        "impersonation": IMPERSONATE_CHROME is not None,
+        "platforms": ["tiktok", "facebook"],
+    })
+
+
+@app.route("/api/prepare", methods=["POST"])
+def prepare():
+    cleanup_old_jobs()
+
+    data = request.get_json(silent=True) or {}
+    raw_input = (data.get("url") or "").strip()
+    mode = data.get("mode", "mp4")
+    if mode not in {"mp4", "mp3"}:
+        mode = "mp4"
+
+    url, platform = extract_supported_url(raw_input)
+    if not url or not platform:
+        return jsonify({
+            "error": "Paste a valid TikTok or Facebook video link (tiktok.com, vm.tiktok.com, facebook.com, or fb.watch)."
+        }), 400
+
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+    if mode == "mp3" and not has_ffmpeg:
+        return jsonify({"error": "MP3 conversion requires ffmpeg on the server."}), 400
+
+    job_id = uuid.uuid4().hex
+    job_dir = DOWNLOAD_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    ydl_opts = build_ydl_opts(job_dir, platform, mode, has_ffmpeg)
+
+    try:
+        info = extract_with_retry(url, platform, job_dir, ydl_opts)
     except yt_dlp.utils.DownloadError as exc:
         shutil.rmtree(job_dir, ignore_errors=True)
         msg = re.sub(r"\x1b\[[0-9;]*m", "", str(exc))
-        print("Download error:", msg)
+        print(f"Download error ({platform}):", msg)
         low = msg.lower()
-        if "private" in low or "login" in low:
-            return jsonify({"error": "This video is private or requires login."}), 403
-        if "/photo/" in url.lower():
-            return jsonify({"error": "TikTok photo slideshows aren't supported as MP4 videos."}), 400
         if "max-filesize" in low:
             return jsonify({"error": "Video exceeds the 150 MB size limit."}), 400
+        if platform == "tiktok" and "/photo/" in url.lower():
+            return jsonify({"error": "TikTok photo slideshows aren't supported as MP4 videos."}), 400
+        if platform == "facebook" and any(k in low for k in (
+            "login", "private", "cookies", "cannot parse data", "no video found", "not available", "registered"
+        )):
+            return jsonify({
+                "error": "Could not access this Facebook video. Private, group, friends-only, and login-gated posts cannot be downloaded without login cookies."
+            }), 403
+        if any(k in low for k in ("private", "login")):
+            return jsonify({"error": "This video is private or requires login."}), 403
         if any(k in low for k in ("403", "captcha", "blocked", "rate limit", "too many requests")):
-            return jsonify({"error": "TikTok blocked or rate-limited the server IP. Try again later."}), 429
-        return jsonify({"error": "Could not fetch this link. It may be private, removed, or region-blocked."}), 400
+            return jsonify({
+                "error": f"{platform.capitalize()} blocked or rate-limited the server IP. Try again later."
+            }), 429
+        return jsonify({
+            "error": "Could not fetch this link. It may be private, removed, login-gated, or region-blocked."
+        }), 400
     except Exception as exc:
         shutil.rmtree(job_dir, ignore_errors=True)
-        print("Unexpected error:", exc)
+        print(f"Unexpected error ({platform}):", exc)
         return jsonify({"error": "Unexpected error while processing the video."}), 500
+
+    if not info:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        return jsonify({"error": "No video details returned for this link."}), 400
 
     skip_ext = {".part", ".ytdl", ".temp", ".json"}
     files = [f for f in job_dir.iterdir() if f.is_file() and f.suffix.lower() not in skip_ext]
@@ -204,7 +294,8 @@ def prepare():
     else:
         mimetype = "video/mp4"
 
-    title = safe_filename(info.get("title") or info.get("id") or "tiktok_video")
+    fallback_name = f"{platform}_video"
+    title = safe_filename(info.get("title") or info.get("id") or fallback_name, fallback=fallback_name)
     download_name = f"{title}{ext}"
 
     width = info.get("width")
@@ -218,7 +309,16 @@ def prepare():
             vcodec = rf.get("vcodec") or vcodec
             fid = (rf.get("format_id") or fid).lower()
 
-    watermarked = fid.split("+")[0].startswith("download")
+    primary_fid = fid.split("+")[0]
+    watermarked = primary_fid.startswith("download") if platform == "tiktok" else False
+
+    quality_tag = None
+    if platform == "facebook" and mode == "mp4":
+        if primary_fid == "hd":
+            quality_tag = "HD"
+        elif primary_fid == "sd":
+            quality_tag = "SD"
+
     codec_low = vcodec.lower()
     if any(tag in codec_low for tag in ("hevc", "265", "bytevc")):
         codec_label = "HEVC"
@@ -237,14 +337,16 @@ def prepare():
 
     return jsonify({
         "job_id": job_id,
+        "platform": platform,
         "mode": mode,
         "preview_url": f"/api/preview/{job_id}",
         "download_url": f"/api/file/{job_id}",
         "filename": download_name,
         "size_mb": round(output_file.stat().st_size / (1024 * 1024), 1),
         "resolution": f"{width}x{height}" if width and height else None,
+        "quality_tag": quality_tag,
         "codec": codec_label,
-        "watermark_free": (not watermarked) if mode == "mp4" else None,
+        "watermark_free": (not watermarked) if (platform == "tiktok" and mode == "mp4") else None,
     })
 
 
