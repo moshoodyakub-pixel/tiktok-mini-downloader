@@ -261,8 +261,8 @@ def extract_with_retry(url: str, platform: str, job_dir: Path, ydl_opts: dict):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             return ydl.extract_info(url, download=True)
     except yt_dlp.utils.DownloadError as first_exc:
-        if platform == "facebook" and IMPERSONATE_CHROME is not None:
-            print("Facebook first attempt failed, retrying with Chrome impersonation...")
+        if platform in {"facebook", "youtube"} and IMPERSONATE_CHROME is not None:
+            print(f"{platform.capitalize()} first attempt failed, retrying with Chrome impersonation...")
             clear_dir_contents(job_dir)
             retry_opts = dict(ydl_opts)
             retry_opts["impersonate"] = IMPERSONATE_CHROME
@@ -297,6 +297,7 @@ def health():
         "ffmpeg": shutil.which("ffmpeg") is not None,
         "impersonation": IMPERSONATE_CHROME is not None,
         "deno": shutil.which("deno") is not None,
+        "yt_dlp_version": yt_dlp.version.__version__,
         "platforms": ["tiktok", "facebook", "youtube"],
     })
 
@@ -388,6 +389,10 @@ def prepare():
                 }), 403
             if any(k in low for k in ("is a live event", "premieres in", "live stream recording is not available")):
                 return jsonify({"error": "Active live streams and upcoming premieres aren't supported yet."}), 400
+            if "failed to extract any player response" in low:
+                return jsonify({
+                    "error": "YouTube did not return player data to this server (usually a cloud IP block or outdated yt-dlp). Test this link locally on your PC or update yt-dlp."
+                }), 502
             if any(k in low for k in ("javascript runtime", "deno", "ejs", "n challenge", "signature solving")):
                 return jsonify({
                     "error": "YouTube's JS challenge solver is missing or outdated on this server. Verify deno is installed and redeploy."
@@ -405,8 +410,10 @@ def prepare():
                 "error": f"{platform.capitalize()} blocked or rate-limited the server IP. Try again later."
             }), 429
         if has_range:
+            first_line = msg.splitlines()[0] if msg.splitlines() else "Unknown error"
+            short_err = first_line.split(";")[0].strip()[:160]
             return jsonify({
-                "error": "Could not create the requested clip. Check that the start/end times fall inside the video duration and that the link is public."
+                "error": f"Clip failed: {short_err}"
             }), 400
         return jsonify({
             "error": "Could not fetch this link. It may be private, removed, login-gated, or region-blocked."
