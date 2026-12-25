@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png" />
-  <title>TikTok &amp; Facebook Downloader</title>
+  <title>Video Downloader &amp; Clipper</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -50,6 +50,7 @@
     .subtitle { font-size: 0.9rem; color: #9e9ea9; margin-bottom: 14px; line-height: 1.4; }
     .platforms {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       margin-bottom: 14px;
     }
@@ -63,10 +64,11 @@
     }
     .plat-pill.tt { border: 1px solid rgba(254, 44, 85, 0.45); color: #ff859d; }
     .plat-pill.fb { border: 1px solid rgba(24, 119, 242, 0.55); color: #7bb4ff; }
+    .plat-pill.yt { border: 1px solid rgba(255, 59, 48, 0.55); color: #ff8080; }
     .input-wrap { margin-bottom: 10px; }
     input[type="text"] {
       width: 100%;
-      min-height: 50px;
+      min-height: 48px;
       padding: 12px 14px;
       border-radius: 12px;
       border: 1px solid #32323d;
@@ -76,7 +78,7 @@
       outline: none;
     }
     input[type="text"]:focus { border-color: #fe2c55; }
-    .input-actions { display: flex; gap: 8px; margin-bottom: 14px; }
+    .input-actions { display: flex; gap: 8px; margin-bottom: 12px; }
     .chip-btn {
       flex: 1;
       min-height: 40px;
@@ -88,6 +90,81 @@
       font-weight: 600;
       cursor: pointer;
     }
+    .clip-details {
+      margin-bottom: 14px;
+      border-radius: 12px;
+      border: 1px solid #2b2b36;
+      background: #111117;
+      padding: 10px 12px;
+    }
+    .clip-details summary {
+      cursor: pointer;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: #d6d6de;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+    .clip-details summary::-webkit-details-marker { display: none; }
+    .clip-details summary::after {
+      content: "+";
+      font-size: 1.05rem;
+      color: #9e9ea9;
+    }
+    .clip-details[open] summary::after { content: "−"; }
+    .clip-body { margin-top: 12px; }
+    .time-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .time-field { flex: 1; }
+    .time-field label {
+      display: block;
+      font-size: 0.74rem;
+      color: #9e9ea9;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .time-field input[type="text"] {
+      min-height: 44px;
+      padding: 10px 12px;
+      font-size: 15px;
+    }
+    .clip-hint {
+      font-size: 0.75rem;
+      color: #8c8c99;
+      line-height: 1.4;
+      margin-bottom: 10px;
+    }
+    .cut-modes { display: flex; gap: 8px; }
+    .cut-btn {
+      flex: 1;
+      min-height: 38px;
+      border-radius: 10px;
+      border: 1px solid #32323d;
+      background: #0d0d12;
+      color: #b8b8c4;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .cut-btn.active {
+      border-color: #25f4ee;
+      color: #25f4ee;
+      background: rgba(37, 244, 238, 0.08);
+    }
+    .cut-note {
+      display: none;
+      margin-top: 8px;
+      font-size: 0.74rem;
+      color: #ffd166;
+      line-height: 1.38;
+    }
+    .cut-note.show { display: block; }
     .modes { display: flex; gap: 10px; margin-bottom: 14px; }
     .mode-btn {
       flex: 1;
@@ -164,6 +241,7 @@
     .badge.good { background: rgba(37, 244, 238, 0.14); color: #25f4ee; }
     .badge.fb { background: rgba(24, 119, 242, 0.2); color: #7bb4ff; }
     .badge.tt { background: rgba(254, 44, 85, 0.18); color: #ff859d; }
+    .badge.yt { background: rgba(255, 59, 48, 0.2); color: #ff8080; }
     .badge.warn { background: rgba(255, 193, 7, 0.14); color: #ffd166; }
     .save-link {
       display: flex;
@@ -185,22 +263,45 @@
   <div class="card">
     <div class="brand">
       <img src="/static/icon.svg" alt="Video Saver icon" />
-      <h1>TikTok &amp; Facebook Downloader</h1>
+      <h1>TikTok, Facebook &amp; YouTube</h1>
     </div>
-    <p class="subtitle">Paste a public TikTok or Facebook video/Reel link to preview and save it in HD.</p>
+    <p class="subtitle">Paste a public link to preview, optionally trim a time range, and save in HD.</p>
     <div class="platforms">
-      <span class="plat-pill tt">TikTok (No Watermark)</span>
+      <span class="plat-pill tt">TikTok</span>
       <span class="plat-pill fb">Facebook / Reels</span>
+      <span class="plat-pill yt">YouTube + Clip</span>
     </div>
 
     <form id="dlForm">
       <div class="input-wrap">
-        <input id="urlInput" type="text" inputmode="url" autocomplete="off" placeholder="Paste TikTok or Facebook link..." required />
+        <input id="urlInput" type="text" inputmode="url" autocomplete="off" placeholder="Paste TikTok, Facebook, or YouTube link..." required />
       </div>
       <div class="input-actions">
         <button type="button" class="chip-btn" id="pasteBtn">Paste</button>
         <button type="button" class="chip-btn" id="clearBtn">Clear</button>
       </div>
+
+      <details class="clip-details" id="clipDetails">
+        <summary>Trim Time Range (optional)</summary>
+        <div class="clip-body">
+          <div class="time-row">
+            <div class="time-field">
+              <label for="startInput">Start</label>
+              <input id="startInput" type="text" inputmode="text" autocomplete="off" placeholder="00:00" />
+            </div>
+            <div class="time-field">
+              <label for="endInput">End</label>
+              <input id="endInput" type="text" inputmode="text" autocomplete="off" placeholder="End" />
+            </div>
+          </div>
+          <p class="clip-hint">Use seconds, <b>MM:SS</b>, or <b>HH:MM:SS</b> (e.g. 01:15 to 02:40). Leave blank for the full video.</p>
+          <div class="cut-modes">
+            <button type="button" class="cut-btn active" data-cut="fast">Fast cut</button>
+            <button type="button" class="cut-btn" data-cut="exact">Exact cut</button>
+          </div>
+          <p class="cut-note" id="cutNote">Re-encodes right at your timestamps for frame-accurate clipping. Best for short clips (long HD exact cuts may time out on free cloud plans).</p>
+        </div>
+      </details>
 
       <div class="modes">
         <button type="button" class="mode-btn active" data-mode="mp4">Video (HD MP4)</button>
@@ -222,7 +323,7 @@
     </div>
 
     <p class="hint" id="hint">
-      Works with public videos, Reels, and share links. iPhone Safari: tap <b>Save to Device</b>, open the download icon, then <b>Share &rarr; Save Video</b>.
+      iPhone Safari: tap <b>Save to Device</b>, open the download icon, then <b>Share &rarr; Save Video</b>.
     </p>
   </div>
 
@@ -231,6 +332,11 @@
     const urlInput = document.getElementById("urlInput");
     const pasteBtn = document.getElementById("pasteBtn");
     const clearBtn = document.getElementById("clearBtn");
+    const clipDetails = document.getElementById("clipDetails");
+    const startInput = document.getElementById("startInput");
+    const endInput = document.getElementById("endInput");
+    const cutBtns = document.querySelectorAll(".cut-btn");
+    const cutNote = document.getElementById("cutNote");
     const submitBtn = document.getElementById("submitBtn");
     const statusEl = document.getElementById("status");
     const resultBox = document.getElementById("resultBox");
@@ -244,24 +350,90 @@
     const hintEl = document.getElementById("hint");
 
     let selectedMode = "mp4";
+    let exactCut = false;
+    let lastWasYouTube = false;
+
+    const YT_REGEX = /https?:\/\/(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)\b/i;
 
     fetch("/api/health")
       .then((r) => r.json())
       .then((d) => {
         if (!d.ffmpeg) {
-          hintEl.innerHTML += " <br>Note: <b>ffmpeg</b> is not installed on this server (MP3 unavailable).";
+          hintEl.innerHTML += " <br>Note: <b>ffmpeg</b> is not installed on this server (MP3 &amp; clipping unavailable).";
         }
       })
       .catch(() => {});
+
+    function hasClipValues() {
+      const s = startInput.value.trim();
+      const e = endInput.value.trim();
+      return Boolean((s && s !== "0" && s !== "00:00" && s !== "00:00:00") || e);
+    }
+
+    function updateSubmitLabel() {
+      if (hasClipValues()) {
+        submitBtn.textContent = selectedMode === "mp3" ? "Fetch Audio Clip" : "Fetch Clip";
+      } else {
+        submitBtn.textContent = selectedMode === "mp3" ? "Fetch Audio" : "Fetch Video";
+      }
+    }
+
+    function syncUrlUI() {
+      const isYT = YT_REGEX.test(urlInput.value);
+      if (isYT && !lastWasYouTube) {
+        clipDetails.open = true;
+      }
+      lastWasYouTube = isYT;
+    }
+
+    urlInput.addEventListener("input", syncUrlUI);
+    startInput.addEventListener("input", updateSubmitLabel);
+    endInput.addEventListener("input", updateSubmitLabel);
+
+    cutBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        cutBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        exactCut = btn.dataset.cut === "exact";
+        cutNote.classList.toggle("show", exactCut);
+      });
+    });
 
     modeBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
         modeBtns.forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         selectedMode = btn.dataset.mode;
-        submitBtn.textContent = selectedMode === "mp3" ? "Fetch Audio" : "Fetch Video";
+        updateSubmitLabel();
       });
     });
+
+    function parseTimestampClient(raw) {
+      const text = (raw || "").trim();
+      if (!text) return null;
+      if (/^\d+(?:\.\d+)?$/.test(text)) return parseFloat(text);
+      const parts = text.split(":");
+      if (parts.length === 2) {
+        if (!/^\d+$/.test(parts[0]) || !/^\d+(?:\.\d+)?$/.test(parts[1])) {
+          throw new Error("Use seconds, MM:SS, or HH:MM:SS (e.g. 01:15).");
+        }
+        const mins = parseInt(parts[0], 10);
+        const secs = parseFloat(parts[1]);
+        if (secs >= 60) throw new Error("Seconds must be less than 60 in MM:SS format.");
+        return mins * 60 + secs;
+      }
+      if (parts.length === 3) {
+        if (!/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1]) || !/^\d+(?:\.\d+)?$/.test(parts[2])) {
+          throw new Error("Use seconds, MM:SS, or HH:MM:SS (e.g. 01:02:30).");
+        }
+        const hrs = parseInt(parts[0], 10);
+        const mins = parseInt(parts[1], 10);
+        const secs = parseFloat(parts[2]);
+        if (mins >= 60 || secs >= 60) throw new Error("Minutes and seconds must be less than 60 in HH:MM:SS format.");
+        return hrs * 3600 + mins * 60 + secs;
+      }
+      throw new Error("Use seconds, MM:SS, or HH:MM:SS (e.g. 01:15).");
+    }
 
     function resetPreview() {
       previewVideo.pause();
@@ -299,6 +471,7 @@
         const text = await navigator.clipboard.readText();
         if (text) {
           urlInput.value = text.trim();
+          syncUrlUI();
           setStatus("", "");
           return;
         }
@@ -309,6 +482,14 @@
 
     clearBtn.addEventListener("click", () => {
       urlInput.value = "";
+      startInput.value = "";
+      endInput.value = "";
+      exactCut = false;
+      cutBtns.forEach((b) => b.classList.toggle("active", b.dataset.cut === "fast"));
+      cutNote.classList.remove("show");
+      clipDetails.open = false;
+      lastWasYouTube = false;
+      updateSubmitLabel();
       resetPreview();
       resultBox.classList.remove("show");
       setStatus("", "");
@@ -332,16 +513,40 @@
       const url = urlInput.value.trim();
       if (!url) return;
 
+      let startVal, endVal;
+      try {
+        startVal = parseTimestampClient(startInput.value);
+        endVal = parseTimestampClient(endInput.value);
+      } catch (err) {
+        setStatus(err.message, "error");
+        return;
+      }
+      if (startVal !== null && endVal !== null && endVal <= startVal) {
+        setStatus("End time must be after start time.", "error");
+        return;
+      }
+
       resetPreview();
       resultBox.classList.remove("show");
       submitBtn.disabled = true;
-      setStatus("Fetching best available stream...", "loading");
+      setStatus(
+        hasClipValues()
+          ? (exactCut ? "Clipping exact timestamps (re-encoding may take a moment)..." : "Fetching requested clip...")
+          : "Fetching best available stream...",
+        "loading"
+      );
 
       try {
         const res = await fetch("/api/prepare", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url, mode: selectedMode }),
+          body: JSON.stringify({
+            url,
+            mode: selectedMode,
+            start: startInput.value.trim(),
+            end: endInput.value.trim(),
+            exact_cut: exactCut,
+          }),
         });
 
         const data = await res.json().catch(() => ({}));
@@ -354,6 +559,9 @@
         badgesEl.innerHTML = "";
         if (data.platform === "facebook") addBadge("Facebook", "fb");
         if (data.platform === "tiktok") addBadge("TikTok", "tt");
+        if (data.platform === "youtube") addBadge("YouTube", "yt");
+        if (data.clip_range) addBadge("Clip " + data.clip_range, "good");
+        if (data.cut_mode) addBadge(data.cut_mode === "exact" ? "Exact cut" : "Fast cut", "");
         if (data.quality_tag) addBadge(data.quality_tag, data.quality_tag === "HD" ? "good" : "");
         if (data.resolution) addBadge(data.resolution, "good");
         if (data.size_mb) addBadge(data.size_mb + " MB", "");

@@ -1,7 +1,7 @@
 {
-  "name": "TikTok & Facebook Downloader",
+  "name": "TikTok, Facebook & YouTube Downloader",
   "short_name": "Video Saver",
-  "description": "Preview and download public TikTok and Facebook videos in HD.",
+  "description": "Preview, trim, and download public TikTok, Facebook, and YouTube videos in HD.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

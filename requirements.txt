@@ -1,3 +1,4 @@
 flask
 gunicorn
 yt-dlp[default,curl-cffi]
+deno
